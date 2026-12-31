@@ -1,0 +1,140 @@
+name: company-chatbot
+
+services:
+  librechat:
+    image: registry.librechat.ai/librechat-ai/librechat:v0.8.9
+    restart: unless-stopped
+    stop_grace_period: 75s
+    ports:
+      - "127.0.0.1:3080:3080"
+    depends_on:
+      mongodb: { condition: service_healthy }
+      keycloak: { condition: service_healthy }
+      docs-mcp: { condition: service_healthy }
+      hubspot-mcp: { condition: service_healthy }
+    environment:
+      HOST: 0.0.0.0
+      PORT: 3080
+      APP_TITLE: Company Chatbot
+      DOMAIN_CLIENT: http://localhost:3080
+      DOMAIN_SERVER: http://localhost:3080
+      MONGO_URI: mongodb://mongodb:27017/LibreChat
+      CONFIG_PATH: /app/librechat.yaml
+      SEARCH: "false"
+      # LLM
+      ENDPOINTS: agents,anthropic
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY}
+      ANTHROPIC_MODELS: ${ANTHROPIC_MODELS:-claude-opus-5-6}
+      # Secrets
+      JWT_SECRET: ${JWT_SECRET:?run ./setup.sh first}
+      JWT_REFRESH_SECRET: ${JWT_REFRESH_SECRET:?run ./setup.sh first}
+      CREDS_KEY: ${CREDS_KEY:?run ./setup.sh first}
+      CREDS_IV: ${CREDS_IV:?run ./setup.sh first}
+      # Login: Keycloak only
+      ALLOW_EMAIL_LOGIN: "false"
+      ALLOW_REGISTRATION: "false"
+      ALLOW_SOCIAL_LOGIN: "true"
+      ALLOW_SOCIAL_REGISTRATION: "true"
+      # Per IP, and Docker can make all users share one; Keycloak blocks brute force itself
+      LOGIN_MAX: 100
+      OPENID_ISSUER: https://keycloak.localhost:8443/realms/company
+      OPENID_CLIENT_ID: librechat
+      OPENID_CLIENT_SECRET: ${OPENID_CLIENT_SECRET:?run ./setup.sh first}
+      OPENID_SESSION_SECRET: ${OPENID_SESSION_SECRET:?run ./setup.sh first}
+      OPENID_SCOPE: openid profile email
+      OPENID_CALLBACK_URL: /oauth/openid/callback
+      OPENID_BUTTON_LABEL: Company login
+      OPENID_AUTO_REDIRECT: "true"
+      OPENID_USE_PKCE: "true"
+      OPENID_USERNAME_CLAIM: preferred_username
+      OPENID_NAME_CLAIM: name
+      OPENID_USE_END_SESSION_ENDPOINT: "true"
+      OPENID_POST_LOGOUT_REDIRECT_URI: http://localhost:3080/login
+      OPENID_REQUIRED_ROLE: chatbot-user
+      OPENID_REQUIRED_ROLE_TOKEN_KIND: id
+      OPENID_REQUIRED_ROLE_PARAMETER_PATH: roles
+      OPENID_ADMIN_ROLE: chatbot-admin
+      OPENID_ADMIN_ROLE_TOKEN_KIND: id
+      OPENID_ADMIN_ROLE_PARAMETER_PATH: roles
+      NODE_EXTRA_CA_CERTS: /certs/ca.crt
+    volumes:
+      - ./librechat/librechat.yaml:/app/librechat.yaml:ro
+      - ./certs/ca.crt:/certs/ca.crt:ro
+      - librechat-images:/app/client/public/images
+      - librechat-uploads:/app/uploads
+      - librechat-logs:/app/logs
+
+  mongodb:
+    image: docker.io/library/mongo:8.0.20
+    restart: unless-stopped
+    # No auth: reachable only on the internal Docker network
+    command: mongod --noauth --bind_ip_all
+    volumes:
+      - mongo-data:/data/db
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping').ok"]
+      interval: 10s
+      timeout: 10s
+      retries: 10
+      start_period: 20s
+
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.8.4
+    restart: unless-stopped
+    command: start-dev --import-realm
+    ports:
+      - "127.0.0.1:8443:8443"
+    environment:
+      KC_BOOTSTRAP_ADMIN_USERNAME: admin
+      KC_BOOTSTRAP_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:?run ./setup.sh first}
+      KC_HOSTNAME: https://keycloak.localhost:8443
+      KC_HTTP_ENABLED: "false"
+      KC_HTTPS_CERTIFICATE_FILE: /certs/keycloak.crt
+      KC_HTTPS_CERTIFICATE_KEY_FILE: /certs/keycloak.key
+      KC_HEALTH_ENABLED: "true"
+      KC_HTTP_MANAGEMENT_SCHEME: http
+      # Substituted into realm-company.json on first import
+      OPENID_CLIENT_SECRET: ${OPENID_CLIENT_SECRET:?run ./setup.sh first}
+      DEMO_USER_PASSWORD: ${DEMO_USER_PASSWORD:?run ./setup.sh first}
+      DEMO_ADMIN_PASSWORD: ${DEMO_ADMIN_PASSWORD:?run ./setup.sh first}
+    volumes:
+      - ./keycloak/realm-company.json:/opt/keycloak/data/import/realm-company.json:ro
+      - ./certs/keycloak.crt:/certs/keycloak.crt:ro
+      - ./certs/keycloak.key:/certs/keycloak.key:ro
+      - keycloak-data:/opt/keycloak/data
+    networks:
+      default:
+        # Same hostname inside Docker and in the browser, so the issuer matches
+        aliases: [keycloak.localhost]
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - >-
+          exec 3<>/dev/tcp/127.0.0.1/9000 &&
+          printf 'GET /health/ready HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n' >&3 &&
+          grep -q '200 OK' <&3
+      interval: 10s
+      timeout: 5s
+      retries: 20
+      start_period: 60s
+
+  docs-mcp:
+    build: ./mcp/docs
+    restart: unless-stopped
+    volumes:
+      - ${DOCUMENTS_DIR:-./documents}:/documents:ro
+      - docs-index:/index
+
+  hubspot-mcp:
+    build: ./mcp/hubspot
+    restart: unless-stopped
+    environment:
+      HUBSPOT_ACCESS_TOKEN: ${HUBSPOT_ACCESS_TOKEN}
+
+volumes:
+  mongo-data:
+  keycloak-data:
+  librechat-images:
+  librechat-uploads:
+  librechat-logs:
+  docs-index:

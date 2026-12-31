@@ -1,0 +1,81 @@
+{
+  "realm": "company",
+  "displayName": "Company",
+  "enabled": true,
+  "sslRequired": "external",
+  "registrationAllowed": false,
+  "loginWithEmailAllowed": true,
+  "bruteForceProtected": true,
+  "roles": {
+    "realm": [
+      { "name": "chatbot-user", "description": "May use the company chatbot" },
+      { "name": "chatbot-admin", "description": "LibreChat administrator" }
+    ]
+  },
+  "clients": [
+    {
+      "clientId": "librechat",
+      "name": "Company Chatbot",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": false,
+      "secret": "${OPENID_CLIENT_SECRET}",
+      "standardFlowEnabled": true,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "redirectUris": ["http://localhost:3080/oauth/openid/callback"],
+      "webOrigins": ["http://localhost:3080"],
+      "attributes": {
+        "pkce.code.challenge.method": "S256",
+        "post.logout.redirect.uris": "http://localhost:3080/login"
+      },
+      "protocolMappers": [
+        {
+          "name": "realm roles in ID token",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-usermodel-realm-role-mapper",
+          "config": {
+            "claim.name": "roles",
+            "jsonType.label": "String",
+            "multivalued": "true",
+            "id.token.claim": "true",
+            "access.token.claim": "false",
+            "userinfo.token.claim": "false"
+          }
+        }
+      ]
+    }
+  ],
+  "users": [
+    {
+      "username": "demo",
+      "email": "demo@example.com",
+      "emailVerified": true,
+      "firstName": "Demo",
+      "lastName": "User",
+      "enabled": true,
+      "credentials": [{ "type": "password", "value": "${DEMO_USER_PASSWORD}" }],
+      "realmRoles": ["chatbot-user"]
+    },
+    {
+      "username": "demo-admin",
+      "email": "demo-admin@example.com",
+      "emailVerified": true,
+      "firstName": "Demo",
+      "lastName": "Admin",
+      "enabled": true,
+      "credentials": [{ "type": "password", "value": "${DEMO_ADMIN_PASSWORD}" }],
+      "realmRoles": ["chatbot-user", "chatbot-admin"]
+    },
+    {
+      "username": "demo-noaccess",
+      "email": "demo-noaccess@example.com",
+      "emailVerified": true,
+      "firstName": "Demo",
+      "lastName": "NoAccess",
+      "enabled": true,
+      "credentials": [{ "type": "password", "value": "${DEMO_USER_PASSWORD}" }],
+      "realmRoles": []
+    }
+  ]
+}

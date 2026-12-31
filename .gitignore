@@ -1,0 +1,5 @@
+.env
+certs/
+documents/*
+!documents/.gitkeep
+__pycache__/

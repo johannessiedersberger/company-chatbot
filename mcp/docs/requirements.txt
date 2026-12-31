@@ -1,0 +1,2 @@
+mcp==2.4.1
+pypdf[crypto]==7.4.2
